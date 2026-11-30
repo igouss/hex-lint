@@ -1,6 +1,6 @@
 # hex-lint
 
-A Cargo workspace lint that enforces hexagonal-architecture role boundaries. You tag each workspace member with a role (`kernel`, `domain`, `usecase`, `port-and-adapter`, `driven-adapter`, `driving-adapter`, `infra`, `composition-root`, `tool`) and `hex-lint` walks your workspace dependency graph and fails the build on any cross-role edge that the matrix forbids. Grandfathered debt is recorded in an exceptions file; **stale exceptions also fail the lint**, so the file is forced to stay honest as debt is paid off.
+A Cargo workspace lint that enforces hexagonal-architecture role boundaries. You tag each workspace member with a role (`kernel`, `domain`, `usecase`, `port-and-adapter`, `driven-kit`, `driven-adapter`, `driving-kit`, `driving-adapter`, `infra`, `composition-root`, `tool`) and `hex-lint` walks your workspace dependency graph and fails the build on any cross-role edge that the matrix forbids. Grandfathered debt is recorded in an exceptions file; **stale exceptions also fail the lint**, so the file is forced to stay honest as debt is paid off.
 
 This is opinionated. The role matrix is hardcoded. If you want a different matrix, fork it.
 
@@ -18,8 +18,9 @@ In every workspace member's `Cargo.toml`:
 
 ```toml
 [package.metadata.hex-arch]
-role = "domain"   # or kernel, usecase, port-and-adapter, driven-adapter,
-                  # driving-adapter, infra, composition-root, tool
+role = "domain"   # or kernel, usecase, port-and-adapter, driven-kit,
+                  # driven-adapter, driving-kit, driving-adapter, infra,
+                  # composition-root, tool
 ```
 
 A workspace member without a role is a hard error.
@@ -50,8 +51,10 @@ Every edge counts, whatever gate stands in front of it. An **optional** dependen
 | `domain`            | `kernel`, `domain` |
 | `usecase`           | `kernel`, `domain`, `usecase`, `port-and-adapter` |
 | `port-and-adapter`  | `kernel`, `domain`, `port-and-adapter` |
-| `driven-adapter`    | `kernel`, `domain`, `port-and-adapter`, `infra` |
-| `driving-adapter`   | `kernel`, `domain`, `usecase`, `port-and-adapter` |
+| `driven-kit`        | `kernel`, `domain`, `port-and-adapter`, `infra`, `driven-kit` |
+| `driven-adapter`    | `kernel`, `domain`, `port-and-adapter`, `infra`, `driven-kit` |
+| `driving-kit`       | `kernel`, `domain`, `usecase`, `port-and-adapter`, `driving-kit` |
+| `driving-adapter`   | `kernel`, `domain`, `usecase`, `port-and-adapter`, `driving-kit` |
 | `infra`             | `infra` |
 | `composition-root`  | every role but `tool` (this is where wiring lives) |
 | `tool`              | `tool` |
@@ -62,17 +65,20 @@ The point of the matrix:
 - **`domain`** is the pure heart. No outward dependencies. No frameworks, no I/O, no async runtimes. Just types and rules.
 - **`usecase`** orchestrates application behavior. Talks to the outside world only through `port-and-adapter` traits.
 - **`port-and-adapter`** holds the trait definitions (the *ports*) and the domain types they speak in.
-- **`driven-adapter`** implements ports against real infrastructure (DB, HTTP client, filesystem). Imports `infra` for plumbing.
-- **`driving-adapter`** is what calls in: HTTP servers, CLIs, TUIs. They hold a usecase, take input, render output.
+- **`driven-kit`** is the machinery every driven adapter of one technology shares in a workspace cut by feature: the connection, the transaction, the row mapping. It knows port types, so it is not `infra`; it is no adapter, so adapters stay leaves. Only a `driven-adapter`, another `driven-kit` and the `composition-root` may depend on one.
+- **`driven-adapter`** implements ports against real infrastructure (DB, HTTP client, filesystem). Imports `infra` for plumbing and its `driven-kit` for shared machinery.
+- **`driving-kit`** is the machinery every driving adapter of one technology shares in a workspace cut by feature: router assembly, the one error mapping, idempotency, request tracing. It knows usecase and port types, so it is not `infra`; like a `driving-adapter` it may not name `infra` or the driven side. Only a `driving-adapter`, another `driving-kit` and the `composition-root` may depend on one.
+- **`driving-adapter`** is what calls in: HTTP servers, CLIs, TUIs. They hold a usecase, take input, render output. Shared machinery comes from its `driving-kit`.
 - **`infra`** is framework / runtime / glue (logging, config loading, error types). May only depend on other `infra`. No domain knowledge.
 - **`composition-root`** is the binary or top-level crate that wires concrete adapters into usecases. The only place the whole running system is allowed. It may not name a `tool`: a shipped binary has no business carrying its own checker.
 - **`tool`** is a gate runner, a view generator or an xtask: it reads the workspace and is no part of the running system. It reads the other crates as source and `cargo metadata`, never links them, so it still builds when a planted mutant has broken `domain` — which is exactly when a gate has to run. Tools may share code through another `tool`; nothing else may depend on one. On the context axis a tool is judged like any crate: tag it with a context, and tools that depend on each other share a context or the dependency sits in `shared`.
 
 **Adapters are leaves.** Read the two adapter rows again: neither names an adapter, not even its own role. A `driven-adapter` may not depend on another `driven-adapter`, a `driving-adapter` may not depend on another `driving-adapter`, and neither may depend on the other. Every other role is self-permitting; these two are deliberately not. An adapter is where the system meets something external, and a stack of adapters calling adapters is that boundary leaking inward.
 
-So when two adapters need the same code, you have two answers and the matrix admits no third:
+So when two adapters need the same code, you have three answers and the matrix admits no fourth:
 
-- **Shared plumbing** — argument parsing, a retry helper, a connection pool — goes into an `infra` crate they both depend on.
+- **Shared plumbing** — argument parsing, a retry helper, a connection pool — that knows no domain or port type goes into an `infra` crate they both depend on.
+- **Shared adapter machinery** — code that knows port or usecase types, such as the one HTTP error mapping or the shared transaction in a workspace cut by feature — goes into a kit: a `driving-kit` for driving adapters, a `driven-kit` for driven ones. A kit is not an adapter and may not name one, so the leaves stay leaves; a driving adapter may not use a driven kit, nor the other way round.
 - **Shared wiring** — one adapter needing a live instance of another — goes into the `composition-root`, which injects it already built.
 
 If your code doesn't fit, your code is wrong, or your matrix is wrong. Pick one.

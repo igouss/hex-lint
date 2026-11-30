@@ -12,11 +12,13 @@ fn all_lists_every_variant() {
             Role::Domain => 1,
             Role::Usecase => 2,
             Role::PortAndAdapter => 3,
-            Role::DrivenAdapter => 4,
-            Role::DrivingAdapter => 5,
-            Role::Infra => 6,
-            Role::CompositionRoot => 7,
-            Role::Tool => 8,
+            Role::DrivenKit => 4,
+            Role::DrivenAdapter => 5,
+            Role::DrivingKit => 6,
+            Role::DrivingAdapter => 7,
+            Role::Infra => 8,
+            Role::CompositionRoot => 9,
+            Role::Tool => 10,
         }
     }
     assert_eq!(Role::ALL.len(), tag(Role::Tool) + 1);
@@ -142,6 +144,76 @@ fn nothing_but_a_tool_may_depend_on_a_tool() {
         .filter(|r: &Role| r.allowed_deps().contains(&Role::Tool))
         .collect();
     assert_eq!(consumers, vec![Role::Tool]);
+}
+
+#[test]
+fn driving_kit_row_is_the_driving_side_without_infra() {
+    assert_eq!(
+        Role::DrivingKit.allowed_deps(),
+        &[
+            Role::Kernel,
+            Role::Domain,
+            Role::Usecase,
+            Role::PortAndAdapter,
+            Role::DrivingKit
+        ]
+    );
+}
+
+#[test]
+fn driven_kit_row_is_the_driven_side() {
+    assert_eq!(
+        Role::DrivenKit.allowed_deps(),
+        &[
+            Role::Kernel,
+            Role::Domain,
+            Role::PortAndAdapter,
+            Role::Infra,
+            Role::DrivenKit
+        ]
+    );
+}
+
+#[test]
+fn only_its_adapter_the_root_and_itself_may_depend_on_a_driving_kit() {
+    let consumers: Vec<Role> = ALL
+        .iter()
+        .copied()
+        .filter(|r: &Role| r.allowed_deps().contains(&Role::DrivingKit))
+        .collect();
+    assert_eq!(
+        consumers,
+        vec![
+            Role::DrivingKit,
+            Role::DrivingAdapter,
+            Role::CompositionRoot
+        ]
+    );
+}
+
+#[test]
+fn only_its_adapter_the_root_and_itself_may_depend_on_a_driven_kit() {
+    let consumers: Vec<Role> = ALL
+        .iter()
+        .copied()
+        .filter(|r: &Role| r.allowed_deps().contains(&Role::DrivenKit))
+        .collect();
+    assert_eq!(
+        consumers,
+        vec![Role::DrivenKit, Role::DrivenAdapter, Role::CompositionRoot]
+    );
+}
+
+#[test]
+fn a_driven_kit_names_no_adapter() {
+    let allowed: &[Role] = Role::DrivenKit.allowed_deps();
+    assert!(!allowed.contains(&Role::DrivenAdapter) && !allowed.contains(&Role::DrivingAdapter));
+}
+
+#[test]
+fn a_driving_kit_names_no_adapter() {
+    let allowed: &[Role] = Role::DrivingKit.allowed_deps();
+    assert!(!allowed.contains(&Role::DrivenAdapter) && !allowed.contains(&Role::DrivingAdapter));
 }
 
 #[test]
@@ -272,6 +344,18 @@ fn both_adapter_roles_state_the_leaf_rule_and_offer_the_sharing_fix() {
             "{adapter:?} must offer extracting shared code into an infra crate"
         );
     }
+}
+
+#[test]
+fn a_driven_adapter_offers_a_driven_kit_for_shared_machinery() {
+    let fixes: &[&str] = Role::DrivenAdapter.remediation().fixes;
+    assert!(fixes.iter().any(|f: &&str| f.contains("driven-kit")));
+}
+
+#[test]
+fn a_driving_adapter_offers_a_driving_kit_for_shared_machinery() {
+    let fixes: &[&str] = Role::DrivingAdapter.remediation().fixes;
+    assert!(fixes.iter().any(|f: &&str| f.contains("driving-kit")));
 }
 
 #[test]

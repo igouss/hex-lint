@@ -1,0 +1,11 @@
+[package]
+name = "app"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata.hex-arch]
+role = "usecase"
+
+[dependencies]
+store-kit = { path = "../store-kit" }
