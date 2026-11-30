@@ -5,5 +5,5 @@ edition = "2021"
 publish = false
 
 [package.metadata.hex-arch]
-role = "port-and-adapter"
+role = "port"
 context = "shared"

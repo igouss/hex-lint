@@ -92,6 +92,10 @@ fn main() -> ExitCode {
         }
     };
 
+    for tag in &ws.deprecated_tags {
+        eprintln!("{}", tag.warning());
+    }
+
     // Resolve context-axis adoption before running any check. Partial adoption
     // (some members declare a context, some do not) is meaningless, so abort
     // hard — mirroring the missing/bad-role abort above — and name the crates

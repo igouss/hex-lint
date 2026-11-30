@@ -1,4 +1,4 @@
-use super::Role;
+use super::{Role, RoleTag};
 
 const ALL: &[Role] = Role::ALL;
 
@@ -11,7 +11,7 @@ fn all_lists_every_variant() {
             Role::Kernel => 0,
             Role::Domain => 1,
             Role::Usecase => 2,
-            Role::PortAndAdapter => 3,
+            Role::Port => 3,
             Role::DrivenKit => 4,
             Role::DrivenAdapter => 5,
             Role::DrivingKit => 6,
@@ -85,6 +85,51 @@ fn parse_unknown() {
 }
 
 #[test]
+fn tag_by_name_is_current() {
+    assert_eq!(RoleTag::parse("port"), Some(RoleTag::Current(Role::Port)));
+}
+
+#[test]
+fn tag_by_retired_name_is_deprecated() {
+    assert_eq!(
+        RoleTag::parse("port-and-adapter"),
+        Some(RoleTag::Deprecated {
+            alias: "port-and-adapter",
+            role: Role::Port
+        })
+    );
+}
+
+#[test]
+fn tag_unknown_is_none() {
+    assert_eq!(RoleTag::parse("ports"), None);
+}
+
+#[test]
+fn current_tag_names_its_role() {
+    assert_eq!(RoleTag::Current(Role::Domain).role(), Role::Domain);
+}
+
+#[test]
+fn deprecated_tag_names_the_role_it_replaced() {
+    let tag: RoleTag = RoleTag::Deprecated {
+        alias: "port-and-adapter",
+        role: Role::Port,
+    };
+    assert_eq!(tag.role(), Role::Port);
+}
+
+#[test]
+fn role_parse_rejects_a_deprecated_alias() {
+    assert_eq!(Role::parse("port-and-adapter"), None);
+}
+
+#[test]
+fn all_names_omits_deprecated_aliases() {
+    assert!(!Role::all_names().contains("port-and-adapter"));
+}
+
+#[test]
 fn domain_depends_only_on_domain_and_kernel() {
     assert_eq!(Role::Domain.allowed_deps(), &[Role::Kernel, Role::Domain]);
 }
@@ -154,7 +199,7 @@ fn driving_kit_row_is_the_driving_side_without_infra() {
             Role::Kernel,
             Role::Domain,
             Role::Usecase,
-            Role::PortAndAdapter,
+            Role::Port,
             Role::DrivingKit
         ]
     );
@@ -167,7 +212,7 @@ fn driven_kit_row_is_the_driven_side() {
         &[
             Role::Kernel,
             Role::Domain,
-            Role::PortAndAdapter,
+            Role::Port,
             Role::Infra,
             Role::DrivenKit
         ]
@@ -226,8 +271,8 @@ fn usecase_cannot_depend_on_adapters_or_infra() {
 }
 
 #[test]
-fn port_and_adapter_cannot_depend_on_usecase() {
-    let allowed: &[Role] = Role::PortAndAdapter.allowed_deps();
+fn port_cannot_depend_on_usecase() {
+    let allowed: &[Role] = Role::Port.allowed_deps();
     assert!(!allowed.contains(&Role::Usecase));
 }
 

@@ -57,7 +57,7 @@ fn help_lists_tool_among_the_roles() {
     let out: Output = common::run_outside_a_workspace(&["--help"]);
     let text: String = stdout(&out);
     assert!(
-        text.contains("    kernel, domain, usecase, port-and-adapter, driven-kit, driven-adapter, driving-kit, driving-adapter, infra, composition-root, tool\n"),
+        text.contains("    kernel, domain, usecase, port, driven-kit, driven-adapter, driving-kit, driving-adapter, infra, composition-root, tool\n"),
         "the ROLES line must name tool: {text}"
     );
 }

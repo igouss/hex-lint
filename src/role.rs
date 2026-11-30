@@ -4,12 +4,35 @@
 
 use crate::remediation::Remediation;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RoleTag {
+    Current(Role),
+    Deprecated { alias: &'static str, role: Role },
+}
+
+impl RoleTag {
+    pub fn parse(s: &str) -> Option<Self> {
+        Role::parse(s).map(Self::Current).or_else(|| {
+            Role::DEPRECATED_ALIASES
+                .iter()
+                .find(|(alias, _): &&(&'static str, Role)| *alias == s)
+                .map(|&(alias, role): &(&'static str, Role)| Self::Deprecated { alias, role })
+        })
+    }
+
+    pub fn role(self) -> Role {
+        match self {
+            Self::Current(role) | Self::Deprecated { role, .. } => role,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum Role {
     Kernel,
     Domain,
     Usecase,
-    PortAndAdapter,
+    Port,
     DrivenKit,
     DrivenAdapter,
     DrivingKit,
@@ -28,7 +51,7 @@ impl Role {
         Self::Kernel,
         Self::Domain,
         Self::Usecase,
-        Self::PortAndAdapter,
+        Self::Port,
         Self::DrivenKit,
         Self::DrivenAdapter,
         Self::DrivingKit,
@@ -37,6 +60,9 @@ impl Role {
         Self::CompositionRoot,
         Self::Tool,
     ];
+
+    pub const DEPRECATED_ALIASES: &'static [(&'static str, Self)] =
+        &[("port-and-adapter", Self::Port)];
 
     /// Every role name, comma-separated, in the order of [`Self::ALL`].
     ///
@@ -56,7 +82,7 @@ impl Role {
             "kernel" => Self::Kernel,
             "domain" => Self::Domain,
             "usecase" => Self::Usecase,
-            "port-and-adapter" => Self::PortAndAdapter,
+            "port" => Self::Port,
             "driven-kit" => Self::DrivenKit,
             "driven-adapter" => Self::DrivenAdapter,
             "driving-kit" => Self::DrivingKit,
@@ -73,7 +99,7 @@ impl Role {
             Self::Kernel => "kernel",
             Self::Domain => "domain",
             Self::Usecase => "usecase",
-            Self::PortAndAdapter => "port-and-adapter",
+            Self::Port => "port",
             Self::DrivenKit => "driven-kit",
             Self::DrivenAdapter => "driven-adapter",
             Self::DrivingKit => "driving-kit",
@@ -88,23 +114,23 @@ impl Role {
     pub fn allowed_deps(self) -> &'static [Self] {
         use Role::{
             CompositionRoot, Domain, DrivenAdapter, DrivenKit, DrivingAdapter, DrivingKit, Infra,
-            Kernel, PortAndAdapter, Tool, Usecase,
+            Kernel, Port, Tool, Usecase,
         };
         match self {
             Kernel => &[Kernel],
             Domain => &[Kernel, Domain],
-            Usecase => &[Kernel, Domain, Usecase, PortAndAdapter],
-            PortAndAdapter => &[Kernel, Domain, PortAndAdapter],
-            DrivenKit => &[Kernel, Domain, PortAndAdapter, Infra, DrivenKit],
-            DrivenAdapter => &[Kernel, Domain, PortAndAdapter, Infra, DrivenKit],
-            DrivingKit => &[Kernel, Domain, Usecase, PortAndAdapter, DrivingKit],
-            DrivingAdapter => &[Kernel, Domain, Usecase, PortAndAdapter, DrivingKit],
+            Usecase => &[Kernel, Domain, Usecase, Port],
+            Port => &[Kernel, Domain, Port],
+            DrivenKit => &[Kernel, Domain, Port, Infra, DrivenKit],
+            DrivenAdapter => &[Kernel, Domain, Port, Infra, DrivenKit],
+            DrivingKit => &[Kernel, Domain, Usecase, Port, DrivingKit],
+            DrivingAdapter => &[Kernel, Domain, Usecase, Port, DrivingKit],
             Infra => &[Infra],
             CompositionRoot => &[
                 Kernel,
                 Domain,
                 Usecase,
-                PortAndAdapter,
+                Port,
                 DrivenKit,
                 DrivenAdapter,
                 DrivingKit,
@@ -161,18 +187,18 @@ impl Role {
                 rationale: "domain is the pure heart of the system: no frameworks, no I/O, no adapters.",
                 fixes: &[
                     "If this crate isn't really pure domain, it's mislabeled — give it the role it actually plays (usecase, infra, or an adapter).",
-                    "If domain genuinely needs a behavior from outside, invert it: declare a port (trait) in a port-and-adapter crate and depend on the trait, never the implementation.",
+                    "If domain genuinely needs a behavior from outside, invert it: declare a port (trait) in a port crate and depend on the trait, never the implementation.",
                 ],
             },
             Self::Usecase => Remediation {
                 rationale: "a usecase orchestrates application behavior and reaches the outside world only through ports — never an adapter or infra crate directly.",
                 fixes: &[
-                    "Declare the capability you need as a port (trait) in a port-and-adapter crate and depend on that; a driven-adapter implements it.",
+                    "Declare the capability you need as a port (trait) in a port crate and depend on that; a driven-adapter implements it.",
                     "Let the composition-root inject the concrete implementation — the usecase only ever names the trait.",
                 ],
             },
-            Self::PortAndAdapter => Remediation {
-                rationale: "a port-and-adapter crate holds the trait definitions — the ports — and the plain types they speak in. It cannot reach up into a usecase, an adapter, or infra.",
+            Self::Port => Remediation {
+                rationale: "a port crate holds the trait definitions — the ports — and the plain types they speak in. It cannot reach up into a usecase, an adapter, or infra.",
                 fixes: &[
                     "If you're reaching for a usecase or an adapter, this crate is mis-scoped — split the offending code out into the layer that owns it.",
                     "If the type you need is a plain data type, it belongs in domain — move it there and depend on domain.",

@@ -1,6 +1,6 @@
 # hex-lint
 
-A Cargo workspace lint that enforces hexagonal-architecture role boundaries. You tag each workspace member with a role (`kernel`, `domain`, `usecase`, `port-and-adapter`, `driven-kit`, `driven-adapter`, `driving-kit`, `driving-adapter`, `infra`, `composition-root`, `tool`) and `hex-lint` walks your workspace dependency graph and fails the build on any cross-role edge that the matrix forbids. Grandfathered debt is recorded in an exceptions file; **stale exceptions also fail the lint**, so the file is forced to stay honest as debt is paid off.
+A Cargo workspace lint that enforces hexagonal-architecture role boundaries. You tag each workspace member with a role (`kernel`, `domain`, `usecase`, `port`, `driven-kit`, `driven-adapter`, `driving-kit`, `driving-adapter`, `infra`, `composition-root`, `tool`) and `hex-lint` walks your workspace dependency graph and fails the build on any cross-role edge that the matrix forbids. Grandfathered debt is recorded in an exceptions file; **stale exceptions also fail the lint**, so the file is forced to stay honest as debt is paid off.
 
 This is opinionated. The role matrix is hardcoded. If you want a different matrix, fork it.
 
@@ -18,7 +18,7 @@ In every workspace member's `Cargo.toml`:
 
 ```toml
 [package.metadata.hex-arch]
-role = "domain"   # or kernel, usecase, port-and-adapter, driven-kit,
+role = "domain"   # or kernel, usecase, port, driven-kit,
                   # driven-adapter, driving-kit, driving-adapter, infra,
                   # composition-root, tool
 ```
@@ -49,12 +49,12 @@ Every edge counts, whatever gate stands in front of it. An **optional** dependen
 | ------------------- | ------------- |
 | `kernel`            | `kernel` |
 | `domain`            | `kernel`, `domain` |
-| `usecase`           | `kernel`, `domain`, `usecase`, `port-and-adapter` |
-| `port-and-adapter`  | `kernel`, `domain`, `port-and-adapter` |
-| `driven-kit`        | `kernel`, `domain`, `port-and-adapter`, `infra`, `driven-kit` |
-| `driven-adapter`    | `kernel`, `domain`, `port-and-adapter`, `infra`, `driven-kit` |
-| `driving-kit`       | `kernel`, `domain`, `usecase`, `port-and-adapter`, `driving-kit` |
-| `driving-adapter`   | `kernel`, `domain`, `usecase`, `port-and-adapter`, `driving-kit` |
+| `usecase`           | `kernel`, `domain`, `usecase`, `port` |
+| `port`              | `kernel`, `domain`, `port` |
+| `driven-kit`        | `kernel`, `domain`, `port`, `infra`, `driven-kit` |
+| `driven-adapter`    | `kernel`, `domain`, `port`, `infra`, `driven-kit` |
+| `driving-kit`       | `kernel`, `domain`, `usecase`, `port`, `driving-kit` |
+| `driving-adapter`   | `kernel`, `domain`, `usecase`, `port`, `driving-kit` |
 | `infra`             | `infra` |
 | `composition-root`  | every role but `tool` (this is where wiring lives) |
 | `tool`              | `tool` |
@@ -63,8 +63,8 @@ The point of the matrix:
 
 - **`kernel`** is the floor: the shared vocabulary every layer above speaks — the traits and types that would otherwise be duplicated into each domain crate. It may not depend on `domain`, which is what separates it from "a domain crate everyone happens to import". Optional; most workspaces never need one.
 - **`domain`** is the pure heart. No outward dependencies. No frameworks, no I/O, no async runtimes. Just types and rules.
-- **`usecase`** orchestrates application behavior. Talks to the outside world only through `port-and-adapter` traits.
-- **`port-and-adapter`** holds the trait definitions (the *ports*) and the domain types they speak in.
+- **`usecase`** orchestrates application behavior. Talks to the outside world only through `port` traits.
+- **`port`** holds the trait definitions (the *ports*) and the domain types they speak in. Its former name, `port-and-adapter`, still parses as a deprecated alias: the crate lints as `port`, and hex-lint prints one warning on stderr naming it. The exit code is unaffected.
 - **`driven-kit`** is the machinery every driven adapter of one technology shares in a workspace cut by feature: the connection, the transaction, the row mapping. It knows port types, so it is not `infra`; it is no adapter, so adapters stay leaves. Only a `driven-adapter`, another `driven-kit` and the `composition-root` may depend on one.
 - **`driven-adapter`** implements ports against real infrastructure (DB, HTTP client, filesystem). Imports `infra` for plumbing and its `driven-kit` for shared machinery.
 - **`driving-kit`** is the machinery every driving adapter of one technology shares in a workspace cut by feature: router assembly, the one error mapping, idempotency, request tracing. It knows usecase and port types, so it is not `infra`; like a `driving-adapter` it may not name `infra` or the driven side. Only a `driving-adapter`, another `driving-kit` and the `composition-root` may depend on one.
@@ -148,13 +148,13 @@ hex-lint explain usecase
 ```
 hex-lint — role `usecase`
 
-May depend on: kernel, domain, usecase, port-and-adapter
+May depend on: kernel, domain, usecase, port
 
 Contract:
     a usecase orchestrates application behavior and reaches the outside world only through ports — never an adapter or infra crate directly.
 
 If hex-lint flags a forbidden dependency out of a `usecase` crate:
-  - Declare the capability you need as a port (trait) in a port-and-adapter crate and depend on that; a driven-adapter implements it.
+  - Declare the capability you need as a port (trait) in a port crate and depend on that; a driven-adapter implements it.
   - Let the composition-root inject the concrete implementation — the usecase only ever names the trait.
 ```
 

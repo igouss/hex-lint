@@ -44,7 +44,7 @@ impl WiringRoot {
             Role::Kernel
             | Role::Domain
             | Role::Usecase
-            | Role::PortAndAdapter
+            | Role::Port
             | Role::DrivenKit
             | Role::DrivenAdapter
             | Role::DrivingKit

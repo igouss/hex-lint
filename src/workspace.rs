@@ -10,7 +10,7 @@ use cargo_metadata::{CargoOpt, DependencyKind, MetadataCommand, Package};
 use serde::Deserialize;
 
 use crate::lint::{DepEdge, WorkspacePackage};
-use crate::role::Role;
+use crate::role::{Role, RoleTag};
 
 /// Snapshot of a Cargo workspace as the lint use case wants to see it.
 #[derive(Debug)]
@@ -18,6 +18,25 @@ pub struct Workspace {
     pub root: PathBuf,
     pub packages: Vec<WorkspacePackage>,
     pub edges: Vec<DepEdge>,
+    pub deprecated_tags: Vec<DeprecatedTag>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+pub struct DeprecatedTag {
+    pub package: String,
+    pub alias: &'static str,
+    pub role: Role,
+}
+
+impl DeprecatedTag {
+    pub fn warning(&self) -> String {
+        format!(
+            "hex-lint: warning: {}: role `{}` is deprecated; use `{}`",
+            self.package,
+            self.alias,
+            self.role.as_str()
+        )
+    }
 }
 
 /// Reasons we couldn't produce a `Workspace`.
@@ -52,7 +71,7 @@ struct HexArch {
 /// role and the optional, unvalidated bounded-context tag. Policy-free on
 /// context — carrying the tag is all this adapter does; the context domain
 /// decides what it means.
-fn extract_hex_arch(pkg: &Package) -> Result<(Role, Option<String>), String> {
+fn extract_hex_arch(pkg: &Package) -> Result<(RoleTag, Option<String>), String> {
     // Both failures name the valid set. A role tag is the one thing every
     // member must carry, and it is the first thing anyone adopting hex-lint
     // writes — being told only that the value is wrong, without being told
@@ -64,14 +83,14 @@ fn extract_hex_arch(pkg: &Package) -> Result<(Role, Option<String>), String> {
             Role::all_names()
         )
     })?;
-    let role: Role = Role::parse(&meta.hex_arch.role).ok_or_else(|| {
+    let tag: RoleTag = RoleTag::parse(&meta.hex_arch.role).ok_or_else(|| {
         format!(
             "unknown role `{}` (expected one of: {})",
             meta.hex_arch.role,
             Role::all_names()
         )
     })?;
-    Ok((role, meta.hex_arch.context))
+    Ok((tag, meta.hex_arch.context))
 }
 
 pub fn load(manifest_path: Option<&Path>) -> Result<Workspace, LoadError> {
@@ -95,6 +114,7 @@ pub fn load(manifest_path: Option<&Path>) -> Result<Workspace, LoadError> {
     let mut name_by_id: BTreeMap<&cargo_metadata::PackageId, &str> = BTreeMap::new();
     let mut packages: Vec<WorkspacePackage> = Vec::new();
     let mut bad_roles: Vec<(String, String)> = Vec::new();
+    let mut deprecated_tags: Vec<DeprecatedTag> = Vec::new();
 
     for pkg in &metadata.packages {
         if !workspace_ids.contains(&&pkg.id) {
@@ -102,11 +122,20 @@ pub fn load(manifest_path: Option<&Path>) -> Result<Workspace, LoadError> {
         }
         name_by_id.insert(&pkg.id, pkg.name.as_str());
         match extract_hex_arch(pkg) {
-            Ok((role, context)) => packages.push(WorkspacePackage {
-                name: pkg.name.to_string(),
-                role,
-                context,
-            }),
+            Ok((tag, context)) => {
+                if let RoleTag::Deprecated { alias, role } = tag {
+                    deprecated_tags.push(DeprecatedTag {
+                        package: pkg.name.to_string(),
+                        alias,
+                        role,
+                    });
+                }
+                packages.push(WorkspacePackage {
+                    name: pkg.name.to_string(),
+                    role: tag.role(),
+                    context,
+                });
+            }
             Err(why) => bad_roles.push((pkg.name.to_string(), why)),
         }
     }
@@ -144,12 +173,14 @@ pub fn load(manifest_path: Option<&Path>) -> Result<Workspace, LoadError> {
         root: PathBuf::from(metadata.workspace_root.as_str()),
         packages,
         edges,
+        deprecated_tags,
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{HexArch, HexArchMeta};
+    use super::{DeprecatedTag, HexArch, HexArchMeta};
+    use crate::role::Role;
     use serde_json::{json, Value};
 
     /// Deserialize a `[package.metadata]` blob the way `cargo metadata` hands it
@@ -176,7 +207,20 @@ mod tests {
     #[test]
     fn reserved_shared_context_is_read_without_interpretation() {
         let hex_arch: HexArch =
-            parse(json!({ "hex-arch": { "role": "port-and-adapter", "context": "shared" } }));
+            parse(json!({ "hex-arch": { "role": "port", "context": "shared" } }));
         assert_eq!(hex_arch.context, Some("shared".to_owned()));
+    }
+
+    #[test]
+    fn deprecated_tag_warning_names_the_crate_the_alias_and_the_role() {
+        let tag: DeprecatedTag = DeprecatedTag {
+            package: "ports".to_owned(),
+            alias: "port-and-adapter",
+            role: Role::Port,
+        };
+        assert_eq!(
+            tag.warning(),
+            "hex-lint: warning: ports: role `port-and-adapter` is deprecated; use `port`"
+        );
     }
 }
